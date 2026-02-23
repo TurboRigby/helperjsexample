@@ -1,5 +1,6 @@
 (() => {
   const store = new _.storage(localStorage, 'kanban:');
+  let windowsReady = false;
 
   const columns = [
     {
@@ -53,6 +54,26 @@
 
   function saveState() {
     store.set('state', JSON.stringify(state));
+  }
+
+  function initWindows() {
+    if (windowsReady) return;
+
+    const manager = _.$.id('windowManager');
+    const hider = _.$.id('windowHider');
+    if (!manager || !hider) return;
+
+    _.win.manager = manager;
+    _.win.hider = hider;
+    _.win.winAttrs = 'class="pointer-events-auto fixed overflow-hidden rounded-2xl border border-zinc-700 bg-zinc-900 text-zinc-100 shadow-2xl"';
+    _.win.dragAttrs = 'class="flex cursor-move select-none items-center justify-between gap-2 border-b border-zinc-700 bg-zinc-800/90 px-3 py-2"';
+    _.win.titleAttrs = 'class="text-sm font-semibold text-zinc-100"';
+    _.win.renameAttrs = 'class="w-full rounded-md border border-zinc-600 bg-zinc-900 px-2 py-1 text-sm text-zinc-100 focus:outline-none"';
+    _.win.btnAttrs = 'class="ml-1 inline-flex h-7 w-7 items-center justify-center rounded-md border border-zinc-600 bg-zinc-800 text-xs text-zinc-200 transition hover:bg-zinc-700"';
+    _.win.hiderAttrs = 'class="inline-flex items-center rounded-lg border border-zinc-700 bg-zinc-800 px-2 py-1 text-xs text-zinc-200 transition hover:bg-zinc-700"';
+    _.win.defBtns = [['X', win => _.win.close(win)]];
+
+    windowsReady = true;
   }
 
   function render() {
@@ -178,9 +199,7 @@
     _.$.qa('[data-remove]').forEach(button => {
       _.$.on(button, 'click', () => {
         const id = button.dataset.remove;
-        removeTask(id);
-        saveState();
-        render();
+        openDeleteDialog(id);
       });
     });
 
@@ -222,6 +241,67 @@
     });
   }
 
+  function findTask(taskId) {
+    for (const col of columns) {
+      const list = state[col.id];
+      const index = list.findIndex(task => task.id === taskId);
+      if (index >= 0) {
+        return { colId: col.id, index, task: list[index] };
+      }
+    }
+    return null;
+  }
+
+  function openDeleteDialog(taskId) {
+    const found = findTask(taskId);
+    if (!found) return;
+
+    initWindows();
+    if (!_.win.manager || !_.win.hider) {
+      removeTask(taskId);
+      saveState();
+      render();
+      return;
+    }
+
+    const preview = escapeHtml(found.task.text).slice(0, 120);
+    const win = _.win.open(
+      'delete',
+      `
+        <div class="box-border flex h-full flex-col p-4">
+          <div>
+            <p class="text-sm font-medium text-zinc-100">Точно удалить задачу?</p>
+            <p class="mt-2 rounded-lg border border-zinc-700 bg-zinc-950/70 px-3 py-2 text-sm text-zinc-300">${preview}</p>
+          </div>
+          <div class="mt-auto flex justify-end gap-2 pt-4">
+            <button id="cancelDelete{winId}" class="rounded-lg border border-zinc-600 bg-zinc-800 px-3 py-1.5 text-sm text-zinc-200 transition hover:bg-zinc-700">Отмена</button>
+            <button id="confirmDelete{winId}" class="rounded-lg border border-red-400/50 bg-red-500/20 px-3 py-1.5 text-sm text-red-100 transition hover:bg-red-500/30">Удалить</button>
+          </div>
+        </div>
+      `,
+      'style="top:18%;left:50%;transform:translateX(-50%);width:420px;max-width:92vw;height:252px;"'
+    );
+    win.setTitle('Подтверждение удаления');
+    // _.win reserves header separately, so content must subtract header height.
+    const headerHeight = Math.ceil(win.drag.getBoundingClientRect().height || 0);
+    win.content.style.height = `calc(100% - ${headerHeight}px)`;
+
+    const cancelBtn = _.$.id(`cancelDelete${win.id}`);
+    const confirmBtn = _.$.id(`confirmDelete${win.id}`);
+
+    if (cancelBtn) {
+      _.$.on(cancelBtn, 'click', () => win.close());
+    }
+    if (confirmBtn) {
+      _.$.on(confirmBtn, 'click', () => {
+        removeTask(taskId);
+        saveState();
+        render();
+        win.close();
+      });
+    }
+  }
+
   function removeTask(taskId) {
     for (const col of columns) {
       const list = state[col.id];
@@ -246,5 +326,6 @@
     target.unshift(task);
   }
 
+  initWindows();
   render();
 })();
